@@ -443,6 +443,42 @@
     }
   }
 
+  // ---------------------------------------------------------------- shift
+  // Removes sideways/up-down shake after the roll is compensated.
+  //   mode 1 "smooth": follows deliberate moves, drops the jitter (~0.5 s lag)
+  //   mode 2 "hold":   keeps the view still, drifting back over ~7 s
+  // The output is zoomed by ZOOM so there is picture to shift into; the
+  // correction is clamped to that margin.
+  class ShiftStabilizer {
+    constructor() { this.mode = 0; this.reset(); }
+    static get ZOOM() { return 1.25; }
+    reset() { this.px = this.py = this.sx = this.sy = 0; this.x = this.y = 0; }
+
+    // motion: frame-to-frame similarity (full-res), or null when lost.
+    // angleDeg: the roll being undone in the output. Returns {x, y}: shift
+    // the output by this, in frame pixels.
+    update(motion, angleDeg, w, h) {
+      if (!this.mode) { this.reset(); return { x: 0, y: 0 }; }
+      if (motion) {
+        const cx = w / 2, cy = h / 2;
+        const mx = motion.a * cx - motion.b * cy + motion.tx - cx;
+        const my = motion.b * cx + motion.a * cy + motion.ty - cy;
+        const r = angleDeg / DEG, co = Math.cos(r), si = Math.sin(r);
+        // how far the scene moved, seen in the level (output) picture
+        this.px += co * mx + si * my;
+        this.py += -si * mx + co * my;
+      }
+      const alpha = this.mode === 1 ? 0.12 : 0.008;
+      this.sx += alpha * (this.px - this.sx);
+      this.sy += alpha * (this.py - this.sy);
+      let x = this.sx - this.px, y = this.sy - this.py;
+      const lim = Math.min(w, h) / 2 * (1 - 1 / ShiftStabilizer.ZOOM), m = Math.hypot(x, y);
+      if (m > lim) { x *= lim / m; y *= lim / m; this.sx = this.px + x; this.sy = this.py + y; }
+      this.x = x; this.y = y;
+      return { x, y };
+    }
+  }
+
   // -------------------------------------------------------------- enhancer
   class Enhancer {
     constructor() {
@@ -617,7 +653,7 @@
     }
   }
 
-  const api = { RotationTracker, Enhancer, wrapDeg, sim, compose, invert, simAngle };
+  const api = { RotationTracker, Enhancer, ShiftStabilizer, wrapDeg, sim, compose, invert, simAngle };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.Vision = api;
 })(typeof self !== 'undefined' ? self : this);

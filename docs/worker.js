@@ -19,6 +19,6 @@ self.onmessage = e => {
   self.postMessage({
     type: 'result', buf: out.buffer, w: m.w, h: m.h,
     angle: tracker.angle, locked: tracker.locked, status: tracker.status,
-    flow: tracker.flowInliers, key: tracker.keyInliers, ms: performance.now() - t0,
+    flow: tracker.flowInliers, motion: tracker.motion, key: tracker.keyInliers, ms: performance.now() - t0,
   }, [out.buffer]);
 };

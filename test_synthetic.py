@@ -20,7 +20,7 @@ import math
 import cv2
 import numpy as np
 
-from stabilizer import RotationTracker, render, wrap_deg
+from stabilizer import RotationTracker, ShiftStabilizer, render, wrap_deg
 
 W, H = 640, 480
 
@@ -93,6 +93,10 @@ def main():
         writer = cv2.VideoWriter(args.save, cv2.VideoWriter_fourcc(*"mp4v"), 30, (2 * W, H))
 
     errs, lost, ref, level_err = [], 0, None, []
+    steadies = [ShiftStabilizer(), ShiftStabilizer()]
+    steadies[1].mode = 2
+    shifts, centres = [[], []], []
+    S = tex.shape[0]
     for i in range(args.frames):
         f = camera_frame(tex, path[i] - path[0], *sway[i], rng)
         if i == 0:
@@ -102,6 +106,11 @@ def main():
         else:
             est = tracker.update(f)
         lost += tracker.status.startswith("LOST")
+        for k, st in enumerate(steadies):
+            shifts[k].append(st.update(tracker.motion, est, W, H))
+        M = cv2.getRotationMatrix2D((S / 2 + sway[i][0], S / 2 + sway[i][1]), -(path[i] - path[0]), 1.0)
+        M[0, 2] += W / 2 - S / 2; M[1, 2] += H / 2 - S / 2
+        centres.append(cv2.invertAffineTransform(M) @ np.array([W / 2, H / 2, 1.0]))
         errs.append(abs(wrap_deg(est - (path[i] - path[0]))))
         out = render(f, est, "full")
         if i % 30 == 0 and i:  # residual roll of the output vs. the reference
@@ -125,7 +134,11 @@ def main():
           f"  max {e.max():.2f} deg   lost frames {lost}")
     if level_err:
         print(f"output residual roll (sampled) mean {np.mean(level_err):.2f}  max {np.max(level_err):.2f} deg")
-    ok = np.percentile(e, 95) < 2.0
+    C = np.array(centres)
+    jit = lambda sh: np.mean(np.linalg.norm(np.diff(C - np.array(sh), axis=0), axis=1))
+    j0, j1, j2 = jit(np.zeros((len(C), 2))), jit(shifts[0]), jit(shifts[1])
+    print(f"shake per frame: off {j0:.2f} px, smooth {j1:.2f} px, hold {j2:.2f} px")
+    ok = np.percentile(e, 95) < 2.0 and j1 < 0.6 * j0 and j2 < 0.6 * j0
     print("PASS" if ok else "FAIL")
     raise SystemExit(0 if ok else 1)
 

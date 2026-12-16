@@ -29,6 +29,7 @@ Run:  uv run stabilizer.py            (or ./stabilizer.py)
 
 Keys (in the video window):
   SPACE  lock / unlock the level    l  re-lock to the current view
+  t      steady (shift shake): off / smooth / hold
   e      image enhancement on/off (n denoise, w white balance,
          c contrast off/low/high, k sharpen off/low/high)
   [ ]    nudge the level by 1 degree    { }  by 5 degrees    0  clear nudge
@@ -323,14 +324,63 @@ class Enhancer:
 
 
 # --------------------------------------------------------------------- output
+class ShiftStabilizer:
+    """Removes sideways/up-down shake after the roll is compensated.
+
+    mode 1 smooth: follows deliberate moves, drops the jitter (~0.5 s lag)
+    mode 2 hold:   keeps the view still, drifting back over ~7 s
+    The output is zoomed by ZOOM so there is picture to shift into; the
+    correction is clamped to that margin.
+    """
+    ZOOM = 1.25
+    MODES = ("off", "smooth", "hold")
+
+    def __init__(self):
+        self.mode = 1
+        self.reset()
+
+    def reset(self):
+        self.px = self.py = self.sx = self.sy = 0.0
+
+    def update(self, motion, angle_deg, w, h):
+        """motion: 2x3 frame-to-frame similarity (full res) or None.
+        Returns (x, y): shift the output by this, in frame pixels."""
+        if not self.mode:
+            self.reset()
+            return 0.0, 0.0
+        if motion is not None:
+            cx, cy = w / 2.0, h / 2.0
+            mx = motion[0, 0] * cx + motion[0, 1] * cy + motion[0, 2] - cx
+            my = motion[1, 0] * cx + motion[1, 1] * cy + motion[1, 2] - cy
+            r = math.radians(angle_deg)
+            co, si = math.cos(r), math.sin(r)
+            self.px += co * mx + si * my      # scene motion seen in the level picture
+            self.py += -si * mx + co * my
+        alpha = 0.12 if self.mode == 1 else 0.008
+        self.sx += alpha * (self.px - self.sx)
+        self.sy += alpha * (self.py - self.sy)
+        x, y = self.sx - self.px, self.sy - self.py
+        lim = min(w, h) / 2.0 * (1 - 1 / self.ZOOM)
+        m = math.hypot(x, y)
+        if m > lim:
+            x, y = x * lim / m, y * lim / m
+            self.sx, self.sy = self.px + x, self.py + y
+        return x, y
+
+
 VIEWS = ("circle", "fill", "full")
 
 
-def render(frame: np.ndarray, angle: float, view: str) -> np.ndarray:
+def render(frame: np.ndarray, angle: float, view: str, shift=None) -> np.ndarray:
     """Counter-rotate `frame` by `angle` degrees about its centre."""
     h, w = frame.shape[:2]
     zoom = math.hypot(w, h) / min(w, h) if view == "fill" else 1.0
+    if shift is not None:
+        zoom *= ShiftStabilizer.ZOOM
     M = cv2.getRotationMatrix2D((w / 2.0, h / 2.0), angle, zoom)
+    if shift is not None:
+        M[0, 2] += shift[0] * zoom
+        M[1, 2] += shift[1] * zoom
     out = cv2.warpAffine(frame, M, (w, h), flags=cv2.INTER_LINEAR,
                          borderMode=cv2.BORDER_CONSTANT)
     if view == "circle":
@@ -430,6 +480,8 @@ def main() -> None:
         delay = max(1, int(1000 / src_fps))
 
     enhancer = Enhancer()
+    steady = ShiftStabilizer()
+    was_locked = False
     enhancer.enabled = not args.no_enhance
     misses = 0
     while True:
@@ -454,8 +506,16 @@ def main() -> None:
             print("camera is back")
             misses = 0
         angle = tracker.update(frame)
+        if tracker.locked != was_locked:
+            steady.reset()
+            was_locked = tracker.locked
+        sh = steady.update(tracker.motion, angle + offset if tracker.locked else 0.0,
+                           frame.shape[1], frame.shape[0]) if steady.mode else None
         clean = enhancer.apply(frame, tracker.motion)
-        out = render(clean, angle + offset, view) if tracker.locked else clean.copy()
+        if tracker.locked or sh is not None:
+            out = render(clean, angle + offset if tracker.locked else 0.0, view, sh)
+        else:
+            out = clean.copy()
 
         if writer is not None:
             writer.write(out)
@@ -467,7 +527,7 @@ def main() -> None:
         shown = out.copy()
         if hud:
             draw_hud(shown, tracker, offset, view, fps, writer is not None,
-                     enhancer.describe())
+                     f"steady {ShiftStabilizer.MODES[steady.mode]}   " + enhancer.describe())
         if side_by_side:
             shown = np.hstack([frame, shown])
         cv2.imshow(win, shown)
@@ -483,6 +543,8 @@ def main() -> None:
                 print("Locked, but the picture has little detail: tracking may be weak.")
         elif key == ord("l"):  # re-lock to the current view
             tracker.lock(frame)
+        elif key == ord("t"):
+            steady.mode = (steady.mode + 1) % 3
         elif key == ord("u"):
             tracker.reset()
         elif key == ord("e"):

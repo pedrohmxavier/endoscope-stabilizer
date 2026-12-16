@@ -33,6 +33,7 @@ camera permission: System Settings > Privacy & Security > Camera.
 | --- | --- |
 | SPACE | lock / unlock the level |
 | l | re-lock to the current view |
+| t | steady (shift shake): off / smooth / hold |
 | e | image enhancement on/off |
 | n / w | denoise / white balance on/off |
 | c / k | contrast / sharpen: off, low, high |
@@ -56,6 +57,16 @@ camera permission: System Settings > Privacy & Security > Camera.
 
 LED glare and the dark rim are masked out, since they move with the camera and
 would otherwise argue for "no rotation".
+
+## Steady (shift)
+
+After the roll is undone, the remaining sideways and up-down shake is removed
+too. The scene's motion is measured in the level picture and the output is
+shifted against it: **Smooth** follows deliberate moves (about 0.5 s lag) and
+drops the jitter; **Hold** keeps the view still and drifts back over about 7 s.
+The view zooms in 25% to make room, so the correction is limited to 10% of
+the frame height. On the simulated feed, shake goes from 2.5 px per frame to
+1.2 (smooth) and 0.5 (hold).
 
 ## Image enhancement
 

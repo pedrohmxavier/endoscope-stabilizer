@@ -8,8 +8,9 @@ const store = {
 const wrap = a => ((((a + 180) % 360) + 360) % 360) - 180;
 
 // ------------------------------------------------------------ settings
-const settings = Object.assign({ enhance: true, denoise: true, wb: true, contrast: 1, sharpen: 1 }, store.get('settings', {}));
+const settings = Object.assign({ steady: 1, enhance: true, denoise: true, wb: true, contrast: 1, sharpen: 1 }, store.get('settings', {}));
 const OPTS = {
+  steady: [['Off', 0], ['Smooth', 1], ['Hold', 2]],
   enhance: [['Off', false], ['On', true]],
   denoise: [['Off', false], ['On', true]],
   wb: [['Off', false], ['Auto', true]],
@@ -47,6 +48,8 @@ let stream = null, running = false, busy = false, wantLock = false, wantUnlock =
 let locked = false, angle = 0, status = 'unlocked', flowN = 0, keyN = 0, ms = 0;
 let fps = 0, nRes = 0, tFps = performance.now(), rawHeld = false, hud = true;
 let haveFrame = false, recorder = null, chunks = [];
+const steady = new Vision.ShiftStabilizer();
+let shift = { x: 0, y: 0 }, wasLocked = false;
 
 // ------------------------------------------------------------- drawing
 function fit() {
@@ -56,7 +59,7 @@ function fit() {
 }
 new ResizeObserver(fit).observe($('stage'));
 
-function draw(src, w, h, rotDeg) {
+function draw(src, w, h, rotDeg, sh) {
   const W = cv.width, H = cv.height, d = devicePixelRatio || 1;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
@@ -69,15 +72,16 @@ function draw(src, w, h, rotDeg) {
   else if (view === 'fill') ctx.rect(-w / 2 * s, -h / 2 * s, w * s, h * s);
   else ctx.rect(-W, -H, 2 * W, 2 * H);
   ctx.clip();
+  const z = (view === 'fill' ? Math.hypot(w, h) / Math.min(w, h) : 1) * (sh ? Vision.ShiftStabilizer.ZOOM : 1);
+  if (sh) ctx.translate(sh.x * s * z, sh.y * s * z);
   ctx.rotate(-rotDeg * Math.PI / 180);
-  const z = view === 'fill' ? Math.hypot(w, h) / Math.min(w, h) : 1;
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(src, -w / 2 * s * z, -h / 2 * s * z, w * s * z, h * s * z);
   ctx.restore();
 }
 function redraw() {
   if (rawHeld && video.videoWidth) draw(video, video.videoWidth, video.videoHeight, 0);
-  else if (haveFrame) draw(proc, proc.width, proc.height, locked ? angle + offset : 0);
+  else if (haveFrame) draw(proc, proc.width, proc.height, locked ? angle + offset : 0, settings.steady ? shift : null);
 }
 
 function updateHud() {
@@ -110,6 +114,9 @@ worker.onmessage = e => {
   pctx.putImageData(new ImageData(new Uint8ClampedArray(m.buf), m.w, m.h), 0, 0);
   haveFrame = true;
   ({ angle, locked, status, ms } = m); flowN = m.flow; keyN = m.key;
+  if (locked !== wasLocked) { steady.reset(); wasLocked = locked; }
+  steady.mode = settings.steady;
+  shift = steady.update(m.motion, locked ? angle + offset : 0, m.w, m.h);
   nRes++;
   const now = performance.now();
   if (now - tFps > 1000) { fps = nRes * 1000 / (now - tFps); nRes = 0; tFps = now; }
@@ -330,6 +337,7 @@ addEventListener('keydown', e => {
   else if (k === '{') nudge(-5); else if (k === '}') nudge(5);
   else if (k === '0') nudge(-offset);
   else if (k === 'v') cycleView();
+  else if (k === 't') { settings.steady = (settings.steady + 1) % 3; store.set('settings', settings); renderSettings(); }
   else if (k === 'e') { settings.enhance = !settings.enhance; store.set('settings', settings); renderSettings(); }
   else if (k === 'h') { hud = !hud; updateHud(); }
   else if (k === 's') $('snap').click();

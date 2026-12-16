@@ -77,6 +77,8 @@ footer{display:flex;align-items:center;justify-content:center;gap:8px;padding:10
 
 <section id="sheet" aria-label="Picture settings">
   <h3>Picture <button id="closeSheet" aria-label="Close">Done</button></h3>
+  <div class="row"><span>Steady</span><div class="seg" data-k="steady"></div></div>
+  <p class="note">Steady removes sideways and up-down shake (zooms in 25% to make room). Smooth follows your moves; Hold keeps the view still.</p>
   <div class="row"><span>Enhance</span><div class="seg" data-k="enhance"></div></div>
   <div class="row"><span>Denoise</span><div class="seg" data-k="denoise"></div></div>
   <div class="row"><span>White balance</span><div class="seg" data-k="wb"></div></div>
@@ -86,6 +88,7 @@ footer{display:flex;align-items:center;justify-content:center;gap:8px;padding:10
   <p class="note">Pinch or scroll to zoom, drag to pan when zoomed, double-tap to reset. Keys: Space lock, [ ] nudge, v view, e enhance.</p>
 </section>
 
+<script src="vision.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
