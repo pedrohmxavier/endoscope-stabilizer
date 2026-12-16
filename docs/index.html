@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#141517">
+<title>Endoscope stabilizer</title>
+<meta name="description" content="Horizon lock and image cleanup for cheap USB endoscope cameras, in the browser.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap">
+<style>
+:root{--bg:#141517;--panel:#1d1f22;--line:#33363b;--ink:#e9eaec;--dim:#9a9ea6;--acc:#ff4f00;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 Geist,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+body{display:grid;grid-template-rows:auto 1fr auto;height:100dvh;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+button,select{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 14px;cursor:pointer}
+button:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button[aria-pressed=true]{border-color:var(--acc);color:#fff;background:#3a1c0e}
+header{display:flex;gap:8px;align-items:center;padding:8px 10px}
+header h1{font-size:16px;font-weight:600;margin:0 auto 0 4px;white-space:nowrap}
+header select{max-width:46vw;font-size:16px}
+#stage{position:relative;overflow:hidden;touch-action:none;background:#000}
+#view{position:absolute;inset:0;width:100%;height:100%}
+#hud{position:absolute;left:10px;top:8px;font-size:13px;color:var(--dim);pointer-events:none;text-shadow:0 1px 2px #000;font-variant-numeric:tabular-nums}
+#hud b{color:var(--ink);font-weight:500}
+#hud .lost{color:#ff6b6b}
+#rec{display:none;position:absolute;right:10px;top:8px;color:#fff;background:#d01;border-radius:6px;padding:2px 8px;font-size:13px}
+#scale{position:absolute;left:8%;right:8%;bottom:10px;height:22px;pointer-events:none;opacity:.9}
+#msg{position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:24px;gap:14px}
+#msg p{margin:0;max-width:34em;color:var(--dim)}
+#msg h2{margin:0;font-size:28px;line-height:1.1;font-weight:600}
+#msg button{justify-self:center;background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600;padding:0 22px}
+footer{display:flex;align-items:center;justify-content:center;gap:8px;padding:10px;flex-wrap:wrap}
+#lock{min-width:120px;height:56px;border-radius:28px;font-weight:600;font-size:17px;border:2px solid var(--line)}
+#lock[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+.nudge{width:52px;padding:0;font-size:26px;line-height:1}
+#sheet{position:fixed;inset:auto 0 0 0;background:var(--panel);border-top:1px solid var(--line);border-radius:16px 16px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));display:none;gap:14px;max-height:80dvh;overflow:auto;z-index:5}
+#sheet.open{display:grid}
+#sheet h3{margin:0;font-size:17px;font-weight:600;display:flex;justify-content:space-between;align-items:center}
+.row{display:grid;grid-template-columns:8.5em 1fr;align-items:center;gap:10px}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.seg button{flex:1 1 auto;padding:0 10px}
+.note{color:var(--dim);font-size:13px;margin:0}
+@media (min-width:900px){#sheet{left:auto;right:16px;bottom:84px;width:420px;border-radius:16px;border:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Endoscope</h1>
+  <select id="cam" aria-label="Camera"></select>
+  <button id="settingsBtn" aria-label="Picture settings" aria-expanded="false">Picture</button>
+</header>
+
+<main id="stage">
+  <canvas id="view"></canvas>
+  <div id="hud"></div>
+  <div id="rec">REC</div>
+  <svg id="scale" aria-hidden="true"></svg>
+  <div id="msg">
+    <h2>Level lock for your endoscope</h2>
+    <p>Plug the endoscope into the phone (USB-C or an OTG adapter), then start. Hold the tip so the picture is level and tap <b>Lock</b>: the picture stays level however the cable twists.</p>
+    <button id="start">Start camera</button>
+  </div>
+</main>
+
+<footer>
+  <button class="nudge" id="nl" aria-label="Rotate level left 1 degree">⟲</button>
+  <button id="lock" aria-pressed="false">Lock level</button>
+  <button class="nudge" id="nr" aria-label="Rotate level right 1 degree">⟳</button>
+  <button id="viewBtn">Circle</button>
+  <button id="raw" aria-label="Hold to see the raw picture">Raw</button>
+  <button id="snap">Photo</button>
+  <button id="recBtn" aria-pressed="false">Record</button>
+</footer>
+
+<section id="sheet" aria-label="Picture settings">
+  <h3>Picture <button id="closeSheet" aria-label="Close">Done</button></h3>
+  <div class="row"><span>Enhance</span><div class="seg" data-k="enhance"></div></div>
+  <div class="row"><span>Denoise</span><div class="seg" data-k="denoise"></div></div>
+  <div class="row"><span>White balance</span><div class="seg" data-k="wb"></div></div>
+  <div class="row"><span>Contrast</span><div class="seg" data-k="contrast"></div></div>
+  <div class="row"><span>Sharpen</span><div class="seg" data-k="sharpen"></div></div>
+  <p class="note">Focus boost sharpens mild blur; it can't bring a too-close subject into focus. Back off to the sharp distance and pinch to zoom instead.</p>
+  <p class="note">Pinch or scroll to zoom, drag to pan when zoomed, double-tap to reset. Keys: Space lock, [ ] nudge, v view, e enhance.</p>
+</section>
+
+<script src="app.js"></script>
+</body>
+</html>
