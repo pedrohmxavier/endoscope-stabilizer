@@ -18,13 +18,13 @@ const OPTS = {
   sharpen: [['Off', 0], ['Low', 1], ['High', 2], ['Focus boost', 3]],
 };
 function renderSettings() {
-  document.querySelectorAll('.seg').forEach(seg => {
+  document.querySelectorAll('.seg[data-k]').forEach(seg => {
     const k = seg.dataset.k;
     seg.innerHTML = OPTS[k].map(([label, v], i) =>
       `<button data-i="${i}" aria-pressed="${settings[k] === v}">${label}</button>`).join('');
   });
 }
-document.querySelectorAll('.seg').forEach(seg => seg.addEventListener('click', e => {
+document.querySelectorAll('.seg[data-k]').forEach(seg => seg.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   settings[seg.dataset.k] = OPTS[seg.dataset.k][+b.dataset.i][1];
   store.set('settings', settings); renderSettings();
@@ -33,7 +33,10 @@ renderSettings();
 
 const VIEWS = ['circle', 'fill', 'full'], VIEW_LABEL = { circle: 'Circle', fill: 'Fill', full: 'Full' };
 let view = store.get('view', 'circle'); if (!VIEWS.includes(view)) view = 'circle';
-let offset = 0, zoom = 1, panX = 0, panY = 0;
+// offset: your own rotation of the picture (degrees). It applies locked or not,
+// and the lock keeps it, so you can level the picture first and then lock.
+let offset = +store.get('offset', 0) || 0, zoom = 1, panX = 0, panY = 0, guideUntil = 0;
+const rot = () => (locked ? angle : 0) + offset;
 
 // ---------------------------------------------------------------- state
 const video = document.createElement('video');
@@ -78,10 +81,22 @@ function draw(src, w, h, rotDeg, sh) {
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(src, -w / 2 * s * z, -h / 2 * s * z, w * s * z, h * s * z);
   ctx.restore();
+  // level guide while setting up (unlocked) or just after rotating
+  if (!rawHeld && (!locked || performance.now() < guideUntil)) {
+    const R = Math.min(w, h) / 2 * s, cx = W / 2 + panX * d, cy = H / 2 + panY * d;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,79,0,.85)'; ctx.lineWidth = Math.max(1, d);
+    ctx.setLineDash([10 * d, 8 * d]);
+    ctx.beginPath();
+    ctx.moveTo(cx - R, cy); ctx.lineTo(cx + R, cy);
+    ctx.moveTo(cx, cy - R); ctx.lineTo(cx, cy + R);
+    ctx.stroke();
+    ctx.restore();
+  }
 }
 function redraw() {
   if (rawHeld && video.videoWidth) draw(video, video.videoWidth, video.videoHeight, 0);
-  else if (haveFrame) draw(proc, proc.width, proc.height, locked ? angle + offset : 0, settings.steady ? shift : null);
+  else if (haveFrame) draw(proc, proc.width, proc.height, rot(), settings.steady ? shift : null);
 }
 
 function updateHud() {
@@ -89,8 +104,9 @@ function updateHud() {
   h.style.display = hud ? '' : 'none';
   const lost = status === 'lost';
   h.innerHTML = (locked
-    ? `<b>Locked</b> · roll ${wrap(angle).toFixed(1)}°${offset ? ` · nudge ${offset > 0 ? '+' : ''}${offset}°` : ''} · <span class="${lost ? 'lost' : ''}">${lost ? 'lost, holding angle' : status}</span>`
-    : `<b>Not locked</b> · hold the tip level and tap Lock`)
+    ? `<b>Locked</b> · roll ${wrap(angle).toFixed(1)}° · <span class="${lost ? 'lost' : ''}">${lost ? 'lost, holding angle' : status}</span>`
+    : `<b>Not locked</b> · twist or ⟲ ⟳ to level, then Lock`)
+    + (offset ? ` · rotated ${offset > 0 ? '+' : ''}${offset.toFixed(1)}°` : '')
     + `<br>${fps.toFixed(0)} fps · ${ms.toFixed(0)} ms${rawHeld ? ' · <b>raw</b>' : ''}`;
   $('lock').setAttribute('aria-pressed', locked);
   $('lock').textContent = locked ? 'Unlock' : 'Lock level';
@@ -116,7 +132,7 @@ worker.onmessage = e => {
   ({ angle, locked, status, ms } = m); flowN = m.flow; keyN = m.key;
   if (locked !== wasLocked) { steady.reset(); wasLocked = locked; }
   steady.mode = settings.steady;
-  shift = steady.update(m.motion, locked ? angle + offset : 0, m.w, m.h);
+  shift = steady.update(m.motion, rot(), m.w, m.h);
   nRes++;
   const now = performance.now();
   if (now - tFps > 1000) { fps = nRes * 1000 / (now - tFps); nRes = 0; tFps = now; }
@@ -242,15 +258,22 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 // ------------------------------------------------------------ controls
 function toggleLock() { if (locked) { wantUnlock = true; locked = false; } else wantLock = true; updateHud(); }
-function nudge(d) { offset += d; updateHud(); redraw(); }
+function setOffset(v) {
+  offset = Math.round(wrap(v) * 10) / 10;
+  store.set('offset', offset);
+  guideUntil = performance.now() + 1500;
+  setTimeout(redraw, 1600);
+  updateHud(); redraw();
+}
+function nudge(d) { setOffset(offset + d); }
 function cycleView() {
   view = VIEWS[(VIEWS.indexOf(view) + 1) % VIEWS.length];
   $('viewBtn').textContent = VIEW_LABEL[view]; store.set('view', view); redraw();
 }
 $('viewBtn').textContent = VIEW_LABEL[view];
 $('lock').onclick = toggleLock;
-$('nl').onclick = () => nudge(-1);
-$('nr').onclick = () => nudge(1);
+$('nl').onclick = () => nudge(1);
+$('nr').onclick = () => nudge(-1);
 $('viewBtn').onclick = cycleView;
 
 const rawOn = e => { e.preventDefault(); rawHeld = true; redraw(); updateHud(); };
@@ -291,6 +314,7 @@ function openSheet(open) {
 }
 $('settingsBtn').onclick = () => openSheet(!$('sheet').classList.contains('open'));
 $('closeSheet').onclick = () => openSheet(false);
+$('resetRot').onclick = () => setOffset(0);
 
 // Pinch / wheel zoom, drag to pan, double-tap to reset.
 const pts = new Map();
@@ -302,7 +326,7 @@ stage.addEventListener('pointerdown', e => {
   pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pts.size === 2) {
     const [a, b] = [...pts.values()];
-    pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), z: zoom };
+    pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), z: zoom, a: Math.atan2(b.y - a.y, b.x - a.x), o: offset };
   }
   const now = performance.now();
   if (pts.size === 1 && now - lastTap < 300) { zoom = 1; panX = panY = 0; redraw(); }
@@ -316,6 +340,11 @@ stage.addEventListener('pointermove', e => {
     const [a, b] = [...pts.values()];
     zoom = Math.min(6, Math.max(1, pinch.z * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d));
     if (zoom === 1) panX = panY = 0;
+    // twist: the picture turns with your fingers; snaps to 0/90/180 within 2 deg
+    let o = pinch.o - wrap((Math.atan2(b.y - a.y, b.x - a.x) - pinch.a) * 180 / Math.PI);
+    const near = Math.round(o / 90) * 90;
+    if (Math.abs(o - near) < 2) o = near;
+    if (Math.abs(o - offset) >= 0.1) setOffset(o);
   } else if (pts.size === 1 && zoom > 1) { panX += dx; panY += dy; }
   redraw();
 });
@@ -333,9 +362,9 @@ addEventListener('keydown', e => {
   if (e.target.closest('select')) return;
   const k = e.key;
   if (k === ' ') { e.preventDefault(); toggleLock(); }
-  else if (k === '[') nudge(-1); else if (k === ']') nudge(1);
-  else if (k === '{') nudge(-5); else if (k === '}') nudge(5);
-  else if (k === '0') nudge(-offset);
+  else if (k === '[') nudge(1); else if (k === ']') nudge(-1);
+  else if (k === '{') nudge(5); else if (k === '}') nudge(-5);
+  else if (k === '0') setOffset(0);
   else if (k === 'v') cycleView();
   else if (k === 't') { settings.steady = (settings.steady + 1) % 3; store.set('settings', settings); renderSettings(); }
   else if (k === 'e') { settings.enhance = !settings.enhance; store.set('settings', settings); renderSettings(); }

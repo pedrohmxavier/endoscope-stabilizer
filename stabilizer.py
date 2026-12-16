@@ -32,7 +32,8 @@ Keys (in the video window):
   t      steady (shift shake): off / smooth / hold
   e      image enhancement on/off (n denoise, w white balance,
          c contrast off/low/high, k sharpen off/low/high)
-  [ ]    nudge the level by 1 degree    { }  by 5 degrees    0  clear nudge
+  [ ]    rotate the picture 1 degree (ccw / cw), { } 5 degrees, 0 reset.
+         Works before locking: rotate until level, then lock; the lock keeps it.
   v      view: circle / fill (zoomed crop) / full (black corners)
   m      show the raw picture side by side
   s      save a snapshot           r  start/stop recording
@@ -397,10 +398,11 @@ def draw_hud(img, tracker: RotationTracker, offset: float, view: str, fps: float
     lines = []
     if tracker.locked:
         lines.append(f"LOCKED  roll {wrap_deg(tracker.angle):+6.1f} deg"
-                     + (f"  nudge {offset:+.0f}" if offset else ""))
+                     + (f"  rotated {offset:+.0f}" if offset else ""))
         lines.append(f"{tracker.status}  flow {tracker.flow_inliers}  key {tracker.key_inliers}")
     else:
-        lines.append("UNLOCKED - hold the camera level and press SPACE")
+        lines.append("UNLOCKED - rotate with [ ] until level, then SPACE"
+                     + (f"  rotated {offset:+.0f}" if offset else ""))
     lines.append(f"view {view}   {fps:4.1f} fps" + ("   REC" if recording else ""))
     if enhance:
         lines.append(enhance)
@@ -509,11 +511,12 @@ def main() -> None:
         if tracker.locked != was_locked:
             steady.reset()
             was_locked = tracker.locked
-        sh = steady.update(tracker.motion, angle + offset if tracker.locked else 0.0,
+        rot = (angle if tracker.locked else 0.0) + offset   # the lock keeps your rotation
+        sh = steady.update(tracker.motion, rot,
                            frame.shape[1], frame.shape[0]) if steady.mode else None
         clean = enhancer.apply(frame, tracker.motion)
-        if tracker.locked or sh is not None:
-            out = render(clean, angle + offset if tracker.locked else 0.0, view, sh)
+        if tracker.locked or sh is not None or offset:
+            out = render(clean, rot, view, sh)
         else:
             out = clean.copy()
 
@@ -525,6 +528,10 @@ def main() -> None:
         t_prev = now
 
         shown = out.copy()
+        if not tracker.locked:  # level guide while setting up
+            gh, gw = shown.shape[:2]
+            cv2.line(shown, (0, gh // 2), (gw, gh // 2), (0, 79, 255), 1, cv2.LINE_AA)
+            cv2.line(shown, (gw // 2, 0), (gw // 2, gh), (0, 79, 255), 1, cv2.LINE_AA)
         if hud:
             draw_hud(shown, tracker, offset, view, fps, writer is not None,
                      f"steady {ShiftStabilizer.MODES[steady.mode]}   " + enhancer.describe())
@@ -557,14 +564,14 @@ def main() -> None:
             enhancer.contrast = (enhancer.contrast + 1) % 3
         elif key == ord("k"):
             enhancer.sharpen = (enhancer.sharpen + 1) % 3
-        elif key == ord("["):
-            offset -= 1
-        elif key == ord("]"):
+        elif key == ord("["):      # counter-clockwise
             offset += 1
+        elif key == ord("]"):      # clockwise
+            offset -= 1
         elif key == ord("{"):
-            offset -= 5
-        elif key == ord("}"):
             offset += 5
+        elif key == ord("}"):
+            offset -= 5
         elif key == ord("0"):
             offset = 0.0
         elif key == ord("v"):

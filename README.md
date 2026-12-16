@@ -11,6 +11,9 @@ adapter) and tap Start. It's the same stabilizer and enhancement, rewritten in
 plain JavaScript (`docs/`), running entirely on the phone. Android 14 or newer is
 usually needed for the browser to see a USB camera; iPhones can't do it.
 
+To level: twist the picture with two fingers (or ⟲ ⟳) until it looks right,
+then tap Lock; the lock keeps your rotation, and it's remembered next time.
+
 Add it to the home screen (Chrome menu > Add to Home screen) for a full-screen app.
 
 Test the JavaScript tracker on the simulated feed:
@@ -37,7 +40,7 @@ camera permission: System Settings > Privacy & Security > Camera.
 | e | image enhancement on/off |
 | n / w | denoise / white balance on/off |
 | c / k | contrast / sharpen: off, low, high |
-| `[` `]` / `{` `}` | nudge level 1° / 5°; `0` clears |
+| `[` `]` / `{` `}` | rotate the picture 1° / 5° (ccw / cw); `0` resets. Works before locking: level it, then lock |
 | v | view: circle / fill (zoomed crop) / full |
 | m | raw picture side by side |
 | s / r | snapshot / record to `captures/` |

@@ -60,15 +60,15 @@ footer{display:flex;align-items:center;justify-content:center;gap:8px;padding:10
   <svg id="scale" aria-hidden="true"></svg>
   <div id="msg">
     <h2>Level lock for your endoscope</h2>
-    <p>Plug the endoscope into the phone (USB-C or an OTG adapter), then start. Hold the tip so the picture is level and tap <b>Lock</b>: the picture stays level however the cable twists.</p>
+    <p>Plug the endoscope into the phone (USB-C or an OTG adapter), then start. Twist the picture with two fingers (or use ⟲ ⟳) until it looks level, then tap <b>Lock</b>: it stays that way however the cable twists.</p>
     <button id="start">Start camera</button>
   </div>
 </main>
 
 <footer>
-  <button class="nudge" id="nl" aria-label="Rotate level left 1 degree">⟲</button>
+  <button class="nudge" id="nl" aria-label="Rotate picture left 1 degree">⟲</button>
   <button id="lock" aria-pressed="false">Lock level</button>
-  <button class="nudge" id="nr" aria-label="Rotate level right 1 degree">⟳</button>
+  <button class="nudge" id="nr" aria-label="Rotate picture right 1 degree">⟳</button>
   <button id="viewBtn">Circle</button>
   <button id="raw" aria-label="Hold to see the raw picture">Raw</button>
   <button id="snap">Photo</button>
@@ -77,6 +77,7 @@ footer{display:flex;align-items:center;justify-content:center;gap:8px;padding:10
 
 <section id="sheet" aria-label="Picture settings">
   <h3>Picture <button id="closeSheet" aria-label="Close">Done</button></h3>
+  <div class="row"><span>Rotation</span><div class="seg"><button id="resetRot">Reset to 0°</button></div></div>
   <div class="row"><span>Steady</span><div class="seg" data-k="steady"></div></div>
   <p class="note">Steady removes sideways and up-down shake (zooms in 25% to make room). Smooth follows your moves; Hold keeps the view still.</p>
   <div class="row"><span>Enhance</span><div class="seg" data-k="enhance"></div></div>
@@ -85,7 +86,7 @@ footer{display:flex;align-items:center;justify-content:center;gap:8px;padding:10
   <div class="row"><span>Contrast</span><div class="seg" data-k="contrast"></div></div>
   <div class="row"><span>Sharpen</span><div class="seg" data-k="sharpen"></div></div>
   <p class="note">Focus boost sharpens mild blur; it can't bring a too-close subject into focus. Back off to the sharp distance and pinch to zoom instead.</p>
-  <p class="note">Pinch or scroll to zoom, drag to pan when zoomed, double-tap to reset. Keys: Space lock, [ ] nudge, v view, e enhance.</p>
+  <p class="note">Twist with two fingers to rotate (snaps at 0°, 90°, 180°). Pinch or scroll to zoom, drag to pan when zoomed, double-tap to reset zoom. Keys: Space lock, [ ] nudge, v view, e enhance.</p>
 </section>
 
 <script src="vision.js"></script>
